@@ -9,7 +9,6 @@ return {
     opts.formatters_by_ft["javascript"] = { "prettier" }
     opts.formatters_by_ft["javascriptreact"] = { "prettier" }
     opts.formatters_by_ft["markdown"] = { "prettier", "markdownlint" }
-    opts.formatters_by_ft["gleam"] = { "gleam" }
 
     opts.formatters = opts.formatters or {}
     opts.formatters.prettier = {

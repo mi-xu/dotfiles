@@ -8,9 +8,6 @@ return {
       vtsls = {
         enabled = true,
       },
-      gleam = {
-        enabled = true,
-      },
     },
   },
 }
