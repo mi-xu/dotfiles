@@ -37,7 +37,18 @@ fi
 
 [ -n "$label" ] || label=$(hostname -s)
 
-# Write via a temp file so a concurrent status refresh never reads a half-written
-# cache and renders a truncated hostname.
+# Write via a temp file so a concurrent reader never sees a half-written cache
+# and renders a truncated hostname.
 printf '%s' "$label" > "$CACHE.$$" 2>/dev/null && mv -f "$CACHE.$$" "$CACHE" 2>/dev/null
-printf '%s' "$label"
+
+# `--set` stores the answer in a tmux option instead of printing it. tmux.conf
+# calls it that way at load, because `#()` does not expand when it is nested
+# inside another option (@catppuccin_session_text) -- it renders empty. Resolving
+# once up front also keeps `tailscale status` off the status-refresh path
+# entirely. The label is fixed for the life of the server; `prefix r` re-runs
+# this if the tailnet came up after tmux started.
+if [ "${1:-}" = "--set" ]; then
+  tmux set -g @host_label "$label"
+else
+  printf '%s' "$label"
+fi
