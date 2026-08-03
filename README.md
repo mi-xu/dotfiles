@@ -4,38 +4,38 @@ Portable configuration files for nvim, tmux, starship, and ripgrep.
 
 ## Prerequisites
 
-### Required Tools
+### Tools
 
-| Tool | Min Version | Install (macOS) |
-|------|-------------|-----------------|
-| git | 2.48+ | `brew install git` |
-| nvim | 0.11+ | `brew install neovim` |
-| tmux | 3.4+ | `brew install tmux` |
-| starship | 1.14+ | `brew install starship` |
+The tool list is executable. [`Brewfile`](Brewfile) is the source of truth: it
+carries every dependency, the minimum version each config assumes, and why the
+dependency is there at all.
 
-### Recommended Tools
+```bash
+cd ~/dotfiles
+brew bundle check --verbose --no-upgrade   # name what is missing, change nothing
+brew bundle install                        # install it
+```
 
-These are used by the nvim config (LazyVim) for searching and fuzzy finding.
-Install ripgrep in particular: without it fzf-lua falls back to `grep
---recursive`, which honours no ignore rules at all, so every search drowns in
-`node_modules` and vendored clones. The fallback is silent -- searching still
-works, it just returns garbage.
+`--no-upgrade` is what makes that check answer "is anything missing" instead of
+"is anything missing *or* a point release behind". Without it every stale
+formula on the machine reads as a failure, and a check that always fails is one
+you stop reading.
 
-| Tool | Min Version | Install (macOS) |
-|------|-------------|-----------------|
-| ripgrep | 14.1+ | `brew install ripgrep` |
-| fd | 10.1+ | `brew install fd` |
-| fzf | 0.60+ | `brew install fzf` |
-| node | 23+ | `brew install node` |
-| python | 3.13+ | `brew install python` |
+`git` 2.48+ is required too but is deliberately not in the Brewfile: Apple's
+`/usr/bin/git` satisfies it on a machine that never installed the formula, and
+a Brewfile entry cannot express "from either source".
 
 ### Fonts
 
-A [Nerd Font](https://www.nerdfonts.com/) is required for icons in starship and nvim.
+A [Nerd Font](https://www.nerdfonts.com/) is required for icons in starship and
+nvim. Either route works, which is the other reason the Brewfile stays quiet
+about it:
 
 ```bash
 brew install --cask font-jetbrains-mono-nerd-font
 ```
+
+or drop the `.ttf` files straight into `~/Library/Fonts`.
 
 ### Tmux Plugin Manager (TPM)
 
