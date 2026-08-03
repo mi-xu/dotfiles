@@ -1,0 +1,18 @@
+# ripgrep has no default config location. It reads this file only because
+# ~/.zshrc exports RIPGREP_CONFIG_PATH pointing at it -- if that export is
+# missing, ripgrep runs with stock defaults and nothing here applies.
+#
+# One flag per line, no shell expansion: `~` and `$HOME` are taken literally,
+# so nothing here may name an absolute path (the two machines disagree about
+# /Users/nunu vs /Users/mike). Command-line flags win over this file, so a
+# one-off search can always override what is set below.
+
+# Vendored reference clones live at ./repos -- fetched, never authored, and
+# large enough to bury every real result. Projects gitignore them, but this
+# makes the exclusion unconditional: --glob is a path filter rather than an
+# ignore rule, so it holds under --no-ignore (fzf-lua's alt-i) and in projects
+# that never gitignored the directory at all.
+#
+# The leading slash anchors the pattern to the top of the search directory, so
+# a src/repos/ that is actually yours still gets searched.
+--glob=!/repos/

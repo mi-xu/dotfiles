@@ -1,6 +1,6 @@
 # Dotfiles
 
-Portable configuration files for nvim, tmux, and starship.
+Portable configuration files for nvim, tmux, starship, and ripgrep.
 
 ## Prerequisites
 
@@ -15,7 +15,11 @@ Portable configuration files for nvim, tmux, and starship.
 
 ### Recommended Tools
 
-These are used by the nvim config (LazyVim) for searching and fuzzy finding:
+These are used by the nvim config (LazyVim) for searching and fuzzy finding.
+Install ripgrep in particular: without it fzf-lua falls back to `grep
+--recursive`, which honours no ignore rules at all, so every search drowns in
+`node_modules` and vendored clones. The fallback is silent -- searching still
+works, it just returns garbage.
 
 | Tool | Min Version | Install (macOS) |
 |------|-------------|-----------------|
@@ -50,8 +54,11 @@ After installing, open tmux and press `prefix + I` to install plugins.
 ```bash
 brew install stow
 cd ~/dotfiles
-stow nvim tmux starship
+stow -t ~ nvim tmux starship ripgrep
 ```
+
+`-t ~` matters when the repo is not a direct child of `$HOME` (the mini keeps it
+at `~/code/dotfiles`); stow otherwise targets the repo's parent directory.
 
 ### Manual Symlinks
 
@@ -59,6 +66,7 @@ stow nvim tmux starship
 ln -s ~/dotfiles/nvim/.config/nvim ~/.config/nvim
 ln -s ~/dotfiles/tmux/.config/tmux ~/.config/tmux
 ln -s ~/dotfiles/starship/.config/starship.toml ~/.config/starship.toml
+ln -s ~/dotfiles/ripgrep/.config/ripgrep ~/.config/ripgrep
 ```
 
 ## Configs
@@ -86,3 +94,17 @@ Custom prompt with Nerd Font icons. Add to your shell rc file:
 # ~/.zshrc or ~/.bashrc
 eval "$(starship init zsh)"  # or bash
 ```
+
+### ripgrep
+
+Global search excludes, shared by everything that shells out to `rg` -- the
+command line, fzf-lua, anything else. ripgrep looks for no config file on its
+own, so the symlink alone does nothing; the shell has to point at it:
+
+```bash
+# ~/.zshrc or ~/.bashrc
+export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/rgrc"
+```
+
+Already-running processes keep the environment they started with, so restart
+nvim (or the shell) after adding it.
