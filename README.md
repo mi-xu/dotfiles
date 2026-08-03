@@ -2,6 +2,11 @@
 
 Portable configuration files for nvim, tmux, starship, and ripgrep.
 
+Configuration management here is GNU Stow plus a `Brewfile` -- symlinks and a
+declared tool list, with drift between the two machines reported by
+`~/.local/bin/devtools-sync-check`. [NIX.md](NIX.md) records why that is not
+nix-darwin, what a migration would look like, and what would change the answer.
+
 ## Prerequisites
 
 ### Tools
