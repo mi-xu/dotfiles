@@ -1,6 +1,6 @@
 # Dotfiles
 
-Portable configuration files for nvim, tmux, starship, and ripgrep.
+Portable configuration files for nvim, tmux, starship, ripgrep, and Claude Code.
 
 Configuration management here is GNU Stow plus a `Brewfile` -- symlinks and a
 declared tool list, with drift between the two machines reported by
@@ -59,7 +59,7 @@ After installing, open tmux and press `prefix + I` to install plugins.
 ```bash
 brew install stow
 cd ~/dotfiles
-stow -t ~ nvim tmux starship ripgrep
+stow -t ~ nvim tmux starship ripgrep claude
 ```
 
 `-t ~` matters when the repo is not a direct child of `$HOME` (the mini keeps it
@@ -72,6 +72,7 @@ ln -s ~/dotfiles/nvim/.config/nvim ~/.config/nvim
 ln -s ~/dotfiles/tmux/.config/tmux ~/.config/tmux
 ln -s ~/dotfiles/starship/.config/starship.toml ~/.config/starship.toml
 ln -s ~/dotfiles/ripgrep/.config/ripgrep ~/.config/ripgrep
+ln -s ~/dotfiles/claude/.claude/statusline.sh ~/.claude/statusline.sh
 ```
 
 ## Configs
@@ -113,3 +114,35 @@ export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/rgrc"
 
 Already-running processes keep the environment they started with, so restart
 nvim (or the shell) after adding it.
+
+### claude
+
+The Claude Code status line, rendering `model · effort · context · 5h remaining
+and reset · 7d remaining and reset`:
+
+```
+opus · xhigh · 24% ctx · 98% 3h · 58% 3d
+```
+
+Only the script is shared. `settings.json` is deliberately not tracked: the two
+machines disagree there for real reasons -- the Air carries tmux pane hooks that
+publish the session id, the mini carries agent-team env and notification prefs
+-- and collapsing them into one file means one machine always loses.
+
+So the symlink alone does nothing, the same way ripgrep's does. Each machine's
+own `~/.claude/settings.json` has to point at it:
+
+```json
+"statusLine": { "type": "command", "command": "bash ~/.claude/statusline.sh" }
+```
+
+Stow folds into `~/.claude` instead of replacing it -- the directory already
+exists and is full of machine-local state (credentials, `history.jsonl`,
+`projects/`, `sessions/`), so stow descends and links the one leaf file. Stowing
+and unstowing leave that state untouched.
+
+The status line is fed a JSON payload on stdin whose shape is a Claude Code
+implementation detail, not a documented contract. The script treats every field
+as optional and drops a section rather than failing when one goes missing, which
+is what keeps a version skew between the two machines from turning into a broken
+status bar.
