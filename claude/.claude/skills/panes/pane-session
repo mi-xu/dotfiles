@@ -88,24 +88,88 @@ def env_pane(pid):
     return m.group(1) if m else None
 
 
-def pane_pids():
-    """{pane_id: pid} for every live claude process, read out of its environment.
+def pane_pids(agents=None):
+    """{pane_id: pid} for every live claude process, joined on the tty.
+
+    Each pane owns its own pty, so the tty is what a process actually runs on --
+    unlike $TMUX_PANE, which a process can inherit from a parent whose pane it
+    does not own. Two subprocesses total, whatever the pane count.
 
     Deliberately not `pgrep -x claude`: on macOS pgrep skips the calling process's
-    own ancestors, so a session running this tool would never find *itself* — it
+    own ancestors, so a session running this tool would never find *itself* -- it
     would drop silently out of the map with no error at all.
+
+    Also deliberately not `#{pane_current_command}`: on macOS a pane reports its
+    parent shell, never the claude child inside it.
     """
+    ttys = {}
+    for line in sh(["tmux", "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}"]).splitlines():
+        f = line.split("\t")
+        if len(f) == 2:
+            ttys[f[0]] = f[1]
+
     out = {}
-    for line in sh(["ps", "-Ao", "pid=,comm="]).splitlines():
-        f = line.split(None, 1)
-        if len(f) != 2 or not f[0].isdigit():
+    for line in sh(["ps", "-Ao", "pid=,tty=,comm="]).splitlines():
+        f = line.split(None, 2)
+        if len(f) != 3 or not f[0].isdigit():
             continue
-        if os.path.basename(f[1].strip()) != "claude":
+        if os.path.basename(f[2].strip()) != "claude":
             continue
-        pane = env_pane(int(f[0]))
-        if pane:
-            out[pane] = int(f[0])
+        pane = ttys.get("/dev/" + f[1])
+        if not pane:
+            continue
+        pid = int(f[0])
+        # A transient `claude -p` child shares its pane's tty. Prefer whichever pid
+        # `claude agents` calls a session.
+        prev = out.get(pane)
+        if prev is None or (agents and pid in agents and prev not in agents):
+            out[pane] = pid
+
+    for tty, pane in ttys.items():                 # env fallback, only if needed
+        if pane not in out:
+            for line in sh(["ps", "-Ao", "pid=,comm="]).splitlines():
+                f = line.split(None, 1)
+                if len(f) == 2 and f[0].isdigit() and \
+                   os.path.basename(f[1].strip()) == "claude" and env_pane(int(f[0])) == pane:
+                    out[pane] = int(f[0])
+                    break
     return out
+
+
+def agents_sessions():
+    """`claude agents --json` -> {pid: record}. Requires v2.1.145+.
+
+    The officially supported read path, and the only exact source that needs no
+    hook -- which makes it the one that covers sessions started before the stamp
+    was installed. Records carry cwd, kind, startedAt always; pid and status while
+    alive; sessionId when set.
+    """
+    try:
+        data = json.loads(sh(["claude", "agents", "--json"], timeout=30) or "[]")
+    except ValueError:
+        return {}
+    out = {}
+    for a in data if isinstance(data, list) else []:
+        if a.get("pid") and a.get("sessionId"):
+            out[int(a["pid"])] = a
+    return out
+
+
+def find_transcript(session, cwd=None):
+    """-> (path, pending). Locates a transcript from a session id without betting
+    on the slug rule: the id is unique, so if the cwd-derived path is not there,
+    look for `<id>.jsonl` under every project directory."""
+    derived = os.path.join(project_dir(cwd), f"{session}.jsonl") if cwd else None
+    if derived and os.path.exists(derived):
+        return derived, False
+    try:
+        for d in os.listdir(PROJECTS):
+            p = os.path.join(PROJECTS, d, f"{session}.jsonl")
+            if os.path.exists(p):
+                return p, False
+    except OSError:
+        pass
+    return derived, True
 
 
 def pid_cwd(pid):
@@ -336,7 +400,8 @@ def tail_bytes(path, n):
 def resolve(window=None, exclude=()):
     """Assign transcripts to panes, mutually exclusively. -> list of dicts."""
     panes = live_panes(window)
-    pids = pane_pids()
+    agents = agents_sessions()
+    pids = pane_pids(agents)
     panes = [p for p in panes if p["pane"] in pids]
     for p in panes:
         p["pid"] = pids[p["pane"]]
@@ -362,6 +427,25 @@ def resolve(window=None, exclude=()):
                     mtime[path] = os.stat(path).st_mtime
                 except OSError:
                     mtime[path] = time.time()
+
+    # Stage 0a2 -- `claude agents --json`. Exact, and needs no hook, so this is the
+    # stage that covers every session started before the stamp was installed.
+    for p in panes:
+        if p["pane"] in out:
+            continue
+        a = agents.get(p["pid"])
+        if not a or a.get("sessionId") in exclude:
+            continue
+        path, pend = find_transcript(a["sessionId"], a.get("cwd"))
+        if path and path not in taken_file:
+            out[p["pane"]] = {"path": path, "via": "agents", "score": None,
+                              "runner_up": None}
+            taken_file.add(path)
+            if path not in mtime and not pend:
+                try:
+                    mtime[path] = os.stat(path).st_mtime
+                except OSError:
+                    pass
 
     # Stage 0b -- the registry file. Same guarantee, and it also remembers the cwd
     # and transcript of a pane whose option was never stamped.
@@ -461,7 +545,13 @@ def one(spec, exclude=(), no_cache=False):
     pane = pane_id(spec)
     if not pane:
         die(f"no such pane: {spec}")
+    # `claude agents --json` spawns a CLI (~180ms), so it is fetched only if the
+    # cheap exact keys miss. A stamped pane never pays for it.
+    agents = None
     pids = pane_pids()
+    if pane not in pids:                               # maybe a tty collision
+        agents = agents_sessions()
+        pids = pane_pids(agents)
     if pane not in pids:
         die(f"pane {pane} is not running a claude session")
     pid = pids[pane]
@@ -473,6 +563,16 @@ def one(spec, exclude=(), no_cache=False):
             return {"pane": pane, "pid": pid, "path": path, "via": "tmux",
                     "session": stamp["session"], "score": None, "runner_up": None,
                     "pending": not os.path.exists(path)}
+
+    if agents is None:
+        agents = agents_sessions()
+    a = agents.get(pid)                                # exact, and needs no hook
+    if a and a.get("sessionId") not in exclude:
+        path, pend = find_transcript(a["sessionId"], a.get("cwd"))
+        if path:
+            return {"pane": pane, "pid": pid, "path": path, "via": "agents",
+                    "session": a["sessionId"], "score": None, "runner_up": None,
+                    "pending": pend}
 
     path = registry_bindings().get(pane)
     if path and os.path.basename(path)[:-6] not in exclude:

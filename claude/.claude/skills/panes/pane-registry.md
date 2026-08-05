@@ -62,7 +62,8 @@ dir=$(tmux show -p -t %14 -qv @claude_cwd)
 | `/clear`, `/compact`, `--resume` | **yes** | `SessionStart` covers startup, resume, clear and compact |
 | Pane closed, crash, `kill -9` | **yes, by construction** | the options are destroyed with the pane. Nothing to reap and nothing to mistakenly read |
 | Claude exits, pane stays | **yes** | `SessionEnd` clears all three, so a dead pane does not read as live |
-| Session started outside tmux | **not stamped** | the `$TMUX` guard makes it a no-op. To reconcile those, join `claude agents --json` (v2.1.145+) on `pid` to `#{pane_tty}` via `ps -o tty= -p <pid>` |
+| Session started outside tmux | **not stamped** | the `$TMUX` guard makes it a no-op, correctly — there is no pane to stamp |
+| Session started before the hook existed | **not stamped, and unreachable** | hooks are snapshotted at session start. `claude agents --json` covers these instead |
 
 ## Gotchas, each one paid for
 
@@ -84,8 +85,10 @@ dir=$(tmux show -p -t %14 -qv @claude_cwd)
   `panes id` answers, `panes last` explains, and `map` says
   `(not prompted yet — no transcript)`. Never report that as UNMATCHED.
 - **Hooks are snapshotted at session start.** Every session running when this was
-  installed is unstamped for its whole life. They resolve through the `ai-title`
-  fallback, which is why that fallback stays.
+  installed is unstamped for its whole life — no amount of re-stamping reaches
+  them. They resolve through `claude agents --json`, which needs no hook and is
+  exact; that is the stage that makes an unstamped pane a non-problem rather than
+  a guess.
 - **Do not match on `#{pane_current_command}`** to find claude panes: on macOS a
   pane reports the parent shell, not the claude child.
 

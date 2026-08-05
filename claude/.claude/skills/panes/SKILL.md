@@ -33,6 +33,7 @@ payload, and `Read` would truncate at 2000 lines having told you nothing.
 | via | Trust | What it is |
 | --- | --- | --- |
 | `tmux` | exact | `@claude_session` / `@claude_transcript` / `@claude_cwd`, stamped on the pane by the session's own hook. tmux holds them and destroys them with the pane, so they cannot go stale — see [pane-registry.md](pane-registry.md) |
+| `agents` | exact | `claude agents --json` (v2.1.145+) joined pid → tty → pane. The officially supported read path, and the only exact source needing **no hook** — so it is what covers every session started before the stamp was installed |
 | `registry` | exact | the same binding in `~/.claude/pane-registry.ndjson`, for a session retro-stamped by `register` |
 | `title` | exact | Claude Code writes an `ai-title` entry holding precisely the string it sets the pane title to |
 | `content` | inferred | screen fingerprint scored against transcripts; prints `score/runner-up` and flags `⚠ contested` |
@@ -82,6 +83,17 @@ still exact for *identifying* one. Do not read a session's subject off its title
 - **Do not use `pgrep`** to find claude processes. On macOS it skips the calling
   process's own ancestors, so a session looking for itself silently vanishes from
   the results with no error. Use `ps -Ao pid=,comm=`.
+- **Join pid → pane on the tty, not `$TMUX_PANE`.** Each pane owns its own pty, so
+  the tty is where a process actually runs; `TMUX_PANE` is inherited and a child
+  can carry the id of a pane it does not own. Two subprocesses whatever the pane
+  count:
+  ```bash
+  tmux list-panes -a -F '#{pane_id} #{pane_tty}'
+  ps -Ao pid=,tty=,comm=
+  ```
+- **Never match on `#{pane_current_command}`** to find a claude pane. On macOS a
+  pane reports its parent shell, never the claude child inside it — here every
+  pane reports the version string `2.1.222`.
 - The transcript directory is the cwd with `/` **and `.`** replaced by `-`.
   Forgetting the dot breaks every dotted path such as `~/.claude`.
 
