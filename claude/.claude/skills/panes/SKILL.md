@@ -32,11 +32,24 @@ payload, and `Read` would truncate at 2000 lines having told you nothing.
 
 | via | Trust | What it is |
 | --- | --- | --- |
-| `tmux` | exact | the `@claude_session` pane option, stamped by the session's own SessionStart hook. tmux holds it and expires it with the pane, so it cannot go stale |
-| `registry` | exact | the same binding in `~/.claude/pane-registry.ndjson`, which also remembers cwd and transcript — see [pane-registry.md](pane-registry.md) |
+| `tmux` | exact | `@claude_session` / `@claude_transcript` / `@claude_cwd`, stamped on the pane by the session's own hook. tmux holds them and destroys them with the pane, so they cannot go stale — see [pane-registry.md](pane-registry.md) |
+| `registry` | exact | the same binding in `~/.claude/pane-registry.ndjson`, for a session retro-stamped by `register` |
 | `title` | exact | Claude Code writes an `ai-title` entry holding precisely the string it sets the pane title to |
 | `content` | inferred | screen fingerprint scored against transcripts; prints `score/runner-up` and flags `⚠ contested` |
 | `UNMATCHED` | — | nothing could be keyed. This is the honest answer and it is never a guess |
+
+A pane can be **identified but not readable**: a session that has started and not
+been prompted has written no transcript. `id` and `path` answer, `last` says why,
+and `map` marks it `(not prompted yet — no transcript)`. That is not UNMATCHED.
+
+Two more things the stamp gives you, without this tool:
+
+```bash
+tmux show -p -t %14 -qv @claude_session                       # id, one call
+sid=$(tmux show -p -t %14 -qv @claude_session)                # and resume it —
+dir=$(tmux show -p -t %14 -qv @claude_cwd)                    # --resume is
+(cd "$dir" && claude --resume "$sid")                         # directory-scoped
+```
 
 Pane titles are **stale descriptions but valid identifiers**. `/collision` is right
 that a pane titled "Plan workout app initial development" may be building a

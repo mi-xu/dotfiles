@@ -1,116 +1,124 @@
-# The registry, and what it survives
+# The stamp, and what it survives
 
-`pane-session register` writes one line binding a pane to the session running in
-it. Hooks call it; nothing else needs to. This file is the reasoning behind that
-design and the honest list of what it does and does not cover.
+`~/.claude/hooks/tmux-pane-stamp.sh` writes the session's identity onto the tmux
+pane that owns it. **tmux is the registry**: the stamp dies with the pane, so
+there is no stale state to reap and nothing to garbage-collect.
+
+Requires tmux ≥ 3.0 and `jq` (both machines: tmux 3.7b, `/usr/bin/jq` — system
+jq, so it survives the stripped PATH a non-interactive hook runs under).
 
 ## Why it can be exact
 
-A session knows its own identity, and a hook runs where that identity is visible:
-
-```
-CLAUDE_CODE_SESSION_ID=43d75c00-dccd-4931-b658-f0fbbc4492e7
-TMUX_PANE=%47
-```
-
-Both are present in **every child process Claude Code spawns** — Bash tool calls
-and hook commands alike. They are *not* in the `claude` process's own environ, so
-`ps eww` on the claude pid shows `TMUX_PANE` but never the session id. Probing the
-process from outside and concluding "there is no link" is the specific mistake
-this file exists to stop; the link is real, it just faces inward.
-
-`.moros/mail/$TMUX_PANE.ndjson` in the moros repo already relies on the same fact.
-
-## Two records, and the tmux one is better
-
-`register` writes the binding twice, because the two have different lifetimes.
-
-**The pane option** is the primary key, and predates this skill — the Air's
-SessionStart hook has been stamping it, and `prefix f` (`tmux-fork-claude`,
-`tmux.conf:136`) reads it to fork the session running in a pane:
-
-```bash
-tmux set -p -t "$TMUX_PANE" @claude_session "$CLAUDE_CODE_SESSION_ID"
-tmux display-message -pt 1.3 '#{@claude_session}'      # read it back
-```
-
-tmux owns the state, keyed on the pane, so there is nothing to invalidate: the
-option travels with a pane moved between windows and is destroyed with it. No
-liveness check, no stale lines, no file. **Do not rename `@claude_session`** —
-the fork binding reads it.
-
-The mini was never stamping it, so `prefix f` there was silently doing nothing.
-Installing this fixes that as a side effect.
-
-**The registry file** is the secondary, and earns its place by remembering what
-the pane option cannot: the transcript path and cwd, and the binding of a pane
-that has since died — which is what `map` needs and what makes a cold lookup one
-read instead of an `lsof`.
-
-Append-only NDJSON at `~/.claude/pane-registry.ndjson`, one line per event:
+A session knows its own identity, and a hook runs where that identity is visible.
+The hook receives JSON on stdin:
 
 ```json
-{"at":1785950000,"pane":"%47","session":"43d75c00-…","transcript":"/Users/…/43d75c00-….jsonl","cwd":"/Users/nunu/code/moros","pid":87703,"src":"SessionStart"}
+{"hook_event_name":"SessionStart","session_id":"fc714223-…","transcript_path":"/Users/nunu/.claude/projects/-Users-nunu-code-moros/fc714223-….jsonl","cwd":"/Users/nunu/code/moros"}
 ```
 
-Appends under `PIPE_BUF` are atomic, so concurrent sessions starting at once need
-no lock — the same argument `.claude/hooks/mail.py` documents under "Why appends
-need no lock".
+and `$TMUX_PANE` in its environment. Those two facts together are the whole
+mechanism.
 
-Reads take the **newest still-valid** record for a pane, not simply the newest:
-valid means the recorded pid is alive, that pid's `TMUX_PANE` still equals the
-pane, and the transcript still exists. That check is what makes a stale line
-harmless rather than wrong.
+Note that `transcript_path` arrives **in the payload**. Deriving it instead means
+reimplementing Claude Code's private slug rule — every `/` *and every `.`*
+becomes a `-` — which is a guess about someone else's layout. Take the one you
+are given.
+
+The identity is *not* visible from outside the process: a live `claude` holds no
+per-session file handle (no transcript fd, no lock, no socket — verified with
+`lsof`), and `CLAUDE_CODE_SESSION_ID` is set for the children Claude Code spawns,
+never on the claude process itself. Probing from outside and concluding "there is
+no link" is the specific mistake this file exists to stop. The link faces inward.
+
+## The three options
+
+```bash
+tmux show -p -t %14 -qv @claude_session       # fc714223-437d-4e5f-9011-fdc69e00c3ea
+tmux show -p -t %14 -qv @claude_transcript    # …/fc714223-….jsonl
+tmux show -p -t %14 -qv @claude_cwd           # /Users/nunu/code/moros
+```
+
+Read with `show -p -qv`, not a `#{@claude_session}` format string: older tmux
+renders an unset user option as empty in a format, which is indistinguishable
+from "not stamped".
+
+`@claude_cwd` is not decoration. **`--resume` is directory-scoped**, so a session
+id alone will not reopen a session:
+
+```bash
+sid=$(tmux show -p -t %14 -qv @claude_session)
+dir=$(tmux show -p -t %14 -qv @claude_cwd)
+(cd "$dir" && claude --resume "$sid")
+```
+
+`@claude_session` is also read by `prefix f` (`tmux-fork-claude`,
+`tmux.conf:136`), which forks the session running in a pane. **Do not rename it.**
 
 ## What it survives
 
 | Event | Survives | Why |
 | --- | --- | --- |
-| Pane moved to another window, or reordered | **yes** | keyed on `%47`, not `1.3`. tmux never changes a pane id on move and never reuses one. Window/pane *indices* shift constantly; resolve them to an id at query time. |
-| Pane closed | **yes** | the entry goes stale, and the pid+pane liveness check rejects it. Because tmux never reuses an id, a dead pane's id can never be silently re-bound to a different session. |
-| `/clear` | **yes** | new session id, `SessionStart` fires with `source=clear`, a fresh line lands. |
-| `/compact` | **yes** | id normally unchanged; re-stamped either way. |
-| `claude --resume`, possibly in a different pane | **yes** | `SessionStart` fires with `source=resume` and binds the pane it resumed in. |
-| Session started outside tmux | **n/a** | no `TMUX_PANE`; the register verb writes nothing. |
-| Crash, `kill -9`, machine reboot | **degrades cleanly** | no hook fires, so the line is stale — and the liveness check rejects it. Never a wrong answer, only a missing one. |
-| A transient `claude -p …` child inside a pane | **yes** | it registers its own short-lived pid, which dies; "newest *valid*" then falls through to the real session's line. |
+| Pane moved to another window, `break-pane`, `join-pane` | **yes** | keyed on `%14`. tmux never changes a pane id on move and never reuses one, so the stamp follows the pane, not its position |
+| `/clear`, `/compact`, `--resume` | **yes** | `SessionStart` covers startup, resume, clear and compact |
+| Pane closed, crash, `kill -9` | **yes, by construction** | the options are destroyed with the pane. Nothing to reap and nothing to mistakenly read |
+| Claude exits, pane stays | **yes** | `SessionEnd` clears all three, so a dead pane does not read as live |
+| Session started outside tmux | **not stamped** | the `$TMUX` guard makes it a no-op. To reconcile those, join `claude agents --json` (v2.1.145+) on `pid` to `#{pane_tty}` via `ps -o tty= -p <pid>` |
 
-## The one real gap
+## Gotchas, each one paid for
 
-A hook only covers sessions started **after** it is installed. The five sessions
-running when this was written predate it and are invisible to the registry, which
-is why `pane-session` keeps two fallbacks behind it:
-
-1. **registry** — exact, by construction
-2. **ai-title join** — exact; Claude Code writes an `ai-title` entry whose value
-   is precisely the tmux pane title, so the title is a real key even though pane
-   titles are famously stale *descriptions*
-3. **content fingerprint** — inferred, mutually exclusive, and flagged contested
-
-Registering on `SessionStart` alone would also miss any future path that changes a
-session id without firing it. Re-stamping on `UserPromptSubmit` closes that: the
-write is skipped when the binding is unchanged, so the steady-state cost is one
-read of the last line per prompt, and the registry self-heals within one turn
-instead of staying wrong until the session restarts.
+- **stdout is load-bearing.** For `SessionStart` and `UserPromptSubmit`, hook
+  stdout is injected into Claude's context. The script prints nothing and every
+  tmux call is redirected.
+- **Always exit 0.** A non-zero, non-2 exit puts a hook-error notice in the
+  transcript on *every prompt*.
+- **`UserPromptSubmit` is the re-stamp, and it is not optional.** Hooks have been
+  reported to hand back the original session's `session_id` across `/exit` +
+  `--continue` (anthropics/claude-code#9188). Treat a `SessionStart`-only stamp
+  as provisional; the next prompt corrects it.
+- **Print mode does not fire it.** `claude -p "…"` runs the session without
+  firing `SessionStart` at all, and `--debug hooks` prints nothing there either.
+  Verified 2026-08-05 — do not use `-p` to test a hook. Start an interactive
+  session in a scratch window instead; startup alone stamps, with no prompt.
+- **A stamped session may still have no transcript.** A session that has started
+  but not been prompted has written no file. It is *identified but not readable* —
+  `panes id` answers, `panes last` explains, and `map` says
+  `(not prompted yet — no transcript)`. Never report that as UNMATCHED.
+- **Hooks are snapshotted at session start.** Every session running when this was
+  installed is unstamped for its whole life. They resolve through the `ai-title`
+  fallback, which is why that fallback stays.
+- **Do not match on `#{pane_current_command}`** to find claude panes: on macOS a
+  pane reports the parent shell, not the claude child.
 
 ## Install
 
 `~/.claude/settings.json` is deliberately **not** in the dotfiles repo — it is
-per-machine. Stowing this skill does not install the hook; that has to be added on
-each machine separately:
+per-machine. Stowing gets you the script; the wiring is a separate step on each
+machine:
 
 ```json
-"SessionStart":     [{ "hooks": [{ "type": "command", "command": "~/.claude/skills/panes/pane-session register --src SessionStart -q || true" }] }],
-"UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "~/.claude/skills/panes/pane-session register --src UserPromptSubmit -q || true" }] }],
-"SessionEnd":       [{ "hooks": [{ "type": "command", "command": "[ -n \"$TMUX_PANE\" ] && tmux set -p -u -t \"$TMUX_PANE\" @claude_session >/dev/null 2>&1 || true" }] }]
+"SessionStart":     [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/tmux-pane-stamp.sh" }] }],
+"UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/tmux-pane-stamp.sh" }] }],
+"SessionEnd":       [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/tmux-pane-stamp.sh" }] }]
 ```
 
-Keep any existing bare `tmux set … @claude_session` SessionStart hook alongside
-this rather than replacing it. It is redundant now, but it needs no python and no
-skill on disk, so it keeps `prefix f` working if either is missing.
+Verify against a **new** interactive session, then:
 
-`-q` matters on `SessionStart`: that hook's stdout is injected into the session's
-context, and a registry line is not worth a paragraph of it.
+```bash
+tmux list-panes -a -F '#{pane_id} #{@claude_session}' | awk 'NF==2'
+```
 
-Both end in `|| true`. A registry that cannot be written is worth strictly less
-than a session that starts.
+## The secondary record
+
+`pane-session register` writes the same three options plus a line to
+`~/.claude/pane-registry.ndjson`:
+
+```json
+{"at":1785947562,"pane":"%47","session":"43d75c00-…","transcript":"…","cwd":"…","pid":87703,"src":"manual"}
+```
+
+It exists for one job the hook cannot do: **retro-stamping a session that started
+before the hook did**, run from inside that session. It derives the transcript
+path rather than being handed one, so it is the weaker writer — appends are
+atomic under `PIPE_BUF` and need no lock (the argument `.claude/hooks/mail.py`
+documents), and reads take the newest record whose pid is alive and still reports
+that pane.

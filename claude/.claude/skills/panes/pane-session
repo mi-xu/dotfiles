@@ -124,22 +124,42 @@ def project_dir(cwd):
 
 # ---------- link 3, stage 0: the pane option (exact, and self-cleaning) ----------
 
-def pane_option_session(pane):
-    """`@claude_session`, stamped on the pane by the SessionStart hook.
+def pane_stamp(pane):
+    """The `@claude_*` options ~/.claude/hooks/tmux-pane-stamp.sh puts on a pane.
 
-    The best of the exact keys: tmux holds it, keyed on the pane, so it needs no
-    liveness check and cannot go stale -- when the pane dies the option dies with
-    it, and pane options travel with a pane moved between windows.
+    The best of the exact keys: tmux holds them, keyed on the pane, so they need
+    no liveness check and cannot go stale -- when the pane dies the options die
+    with it, and they travel with a pane moved between windows.
 
-    Shared with `prefix f` (tmux-fork-claude), which forks the session in a pane.
-    Do not rename this key.
+    Read with `show -p -qv` rather than a `#{@claude_session}` format string:
+    older tmux renders unknown user options as empty in formats, which is
+    indistinguishable from "not stamped".
+
+    `@claude_session` is shared with `prefix f` (tmux-fork-claude, tmux.conf:136).
+    Do not rename it.
     """
-    v = sh(["tmux", "display-message", "-pt", pane, "#{@claude_session}"]).strip()
-    return v or None
+    out = {}
+    for key in ("session", "transcript", "cwd"):
+        v = sh(["tmux", "show", "-p", "-t", pane, "-qv", f"@claude_{key}"]).strip()
+        if v:
+            out[key] = v
+    return out
 
 
-def transcript_for(session, pid):
-    cwd = pid_cwd(pid)
+def transcript_for(stamp, pid):
+    """Prefer the stamped path -- Claude Code reported it, so it needs no guessing
+    about the private slug rule. Derivation stays only for a pane stamped by an
+    older hook, or retro-stamped by `register`."""
+    path = stamp.get("transcript")
+    if path:
+        # Returned whether or not it exists yet. A session that has started but
+        # not been prompted has no transcript file, and that is "identified but
+        # not yet readable" -- reporting it as unidentified would be a lie.
+        return path
+    session = stamp.get("session")
+    if not session:
+        return None
+    cwd = stamp.get("cwd") or pid_cwd(pid)
     if not cwd:
         return None
     path = os.path.join(project_dir(cwd), f"{session}.jsonl")
@@ -176,9 +196,14 @@ def register(src="manual"):
            "transcript": os.path.join(project_dir(cwd), f"{session}.jsonl"),
            "cwd": cwd, "pid": claude_ancestor() or os.getppid(), "src": src}
 
-    # The pane option first: it is what `prefix f` reads, and it is the key that
-    # cleans itself up when the pane goes away.
+    # The pane options first: what `prefix f` reads, and the key that cleans itself
+    # up when the pane goes away. Same three the SessionStart hook stamps -- this
+    # path exists to retro-stamp a session that started before the hook did, and
+    # has to derive the transcript because there is no hook payload to read it from.
     sh(["tmux", "set", "-p", "-t", pane, "@claude_session", session])
+    sh(["tmux", "set", "-p", "-t", pane, "@claude_cwd", cwd])
+    if os.path.exists(rec["transcript"]):
+        sh(["tmux", "set", "-p", "-t", pane, "@claude_transcript", rec["transcript"]])
 
     for line in reversed(_registry_lines()):          # skip an unchanged re-stamp
         if line.get("pane") == pane:
@@ -325,10 +350,10 @@ def resolve(window=None, exclude=()):
     # Stage 0a -- the pane option, stamped by the session itself. Exact, and tmux
     # expires it for us.
     for p in panes:
-        sess = pane_option_session(p["pane"])
-        if not sess or sess in exclude:
+        stamp = pane_stamp(p["pane"])
+        if not stamp.get("session") or stamp["session"] in exclude:
             continue
-        path = transcript_for(sess, p["pid"])
+        path = transcript_for(stamp, p["pid"])
         if path and path not in taken_file:
             out[p["pane"]] = {"path": path, "via": "tmux", "score": None, "runner_up": None}
             taken_file.add(path)
@@ -397,7 +422,8 @@ def resolve(window=None, exclude=()):
     for p in panes:
         got = out.get(p["pane"])
         p.update(got or {"path": None, "via": None, "score": None, "runner_up": None})
-        p["idle"] = (time.time() - mtime[p["path"]]) if p["path"] else None
+        p["pending"] = bool(p["path"]) and not os.path.exists(p["path"])
+        p["idle"] = (time.time() - mtime[p["path"]]) if (p["path"] and not p["pending"]) else None
         p["session"] = os.path.basename(p["path"])[:-6] if p["path"] else None
     return panes
 
@@ -440,12 +466,13 @@ def one(spec, exclude=(), no_cache=False):
         die(f"pane {pane} is not running a claude session")
     pid = pids[pane]
 
-    sess = pane_option_session(pane)                   # exact, and cheapest of all
-    if sess and sess not in exclude:
-        path = transcript_for(sess, pid)
+    stamp = pane_stamp(pane)                           # exact, and cheapest of all
+    if stamp.get("session") and stamp["session"] not in exclude:
+        path = transcript_for(stamp, pid)
         if path:
             return {"pane": pane, "pid": pid, "path": path, "via": "tmux",
-                    "session": sess, "score": None, "runner_up": None}
+                    "session": stamp["session"], "score": None, "runner_up": None,
+                    "pending": not os.path.exists(path)}
 
     path = registry_bindings().get(pane)
     if path and os.path.basename(path)[:-6] not in exclude:
@@ -535,6 +562,8 @@ def cmd_map(args):
         flag = ""
         if r["via"] == "content" and r["runner_up"] >= r["score"] * 0.8:
             flag = "  ⚠ contested"
+        if r.get("pending"):
+            flag = "  (not prompted yet — no transcript)"
         print(f"{r['pane']:<5} {r['spec']:<5} {r['pid']:<7} {ago(r['idle']):>5}  "
               f"{via:<14} {r['session'] or 'UNMATCHED'}{flag}")
 
@@ -591,6 +620,9 @@ def main():
     elif args.cmd == "path":
         print(r["path"])
     elif args.cmd == "last":
+        if r.get("pending"):
+            die(f"session {r['session']} is live in {r['pane']} but has written no "
+                f"transcript yet — it has not been prompted")
         msgs = last_messages(r["path"], args.role, args.n, args.scan)
         if not msgs:
             die(f"no {args.role} message in the last {args.scan} lines of {r['path']}")
