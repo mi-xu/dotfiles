@@ -32,7 +32,8 @@ payload, and `Read` would truncate at 2000 lines having told you nothing.
 
 | via | Trust | What it is |
 | --- | --- | --- |
-| `registry` | exact | the session bound its own pane through a hook — see [pane-registry.md](pane-registry.md) |
+| `tmux` | exact | the `@claude_session` pane option, stamped by the session's own SessionStart hook. tmux holds it and expires it with the pane, so it cannot go stale |
+| `registry` | exact | the same binding in `~/.claude/pane-registry.ndjson`, which also remembers cwd and transcript — see [pane-registry.md](pane-registry.md) |
 | `title` | exact | Claude Code writes an `ai-title` entry holding precisely the string it sets the pane title to |
 | `content` | inferred | screen fingerprint scored against transcripts; prints `score/runner-up` and flags `⚠ contested` |
 | `UNMATCHED` | — | nothing could be keyed. This is the honest answer and it is never a guess |

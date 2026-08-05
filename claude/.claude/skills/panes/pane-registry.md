@@ -21,7 +21,31 @@ this file exists to stop; the link is real, it just faces inward.
 
 `.moros/mail/$TMUX_PANE.ndjson` in the moros repo already relies on the same fact.
 
-## The record
+## Two records, and the tmux one is better
+
+`register` writes the binding twice, because the two have different lifetimes.
+
+**The pane option** is the primary key, and predates this skill — the Air's
+SessionStart hook has been stamping it, and `prefix f` (`tmux-fork-claude`,
+`tmux.conf:136`) reads it to fork the session running in a pane:
+
+```bash
+tmux set -p -t "$TMUX_PANE" @claude_session "$CLAUDE_CODE_SESSION_ID"
+tmux display-message -pt 1.3 '#{@claude_session}'      # read it back
+```
+
+tmux owns the state, keyed on the pane, so there is nothing to invalidate: the
+option travels with a pane moved between windows and is destroyed with it. No
+liveness check, no stale lines, no file. **Do not rename `@claude_session`** —
+the fork binding reads it.
+
+The mini was never stamping it, so `prefix f` there was silently doing nothing.
+Installing this fixes that as a side effect.
+
+**The registry file** is the secondary, and earns its place by remembering what
+the pane option cannot: the transcript path and cwd, and the binding of a pane
+that has since died — which is what `map` needs and what makes a cold lookup one
+read instead of an `lsof`.
 
 Append-only NDJSON at `~/.claude/pane-registry.ndjson`, one line per event:
 
@@ -76,9 +100,17 @@ per-machine. Stowing this skill does not install the hook; that has to be added 
 each machine separately:
 
 ```json
-"SessionStart":      [{ "hooks": [{ "type": "command", "command": "~/.claude/skills/panes/pane-session register --src SessionStart || true" }] }],
-"UserPromptSubmit":  [{ "hooks": [{ "type": "command", "command": "~/.claude/skills/panes/pane-session register --src UserPromptSubmit || true" }] }]
+"SessionStart":     [{ "hooks": [{ "type": "command", "command": "~/.claude/skills/panes/pane-session register --src SessionStart -q || true" }] }],
+"UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "~/.claude/skills/panes/pane-session register --src UserPromptSubmit -q || true" }] }],
+"SessionEnd":       [{ "hooks": [{ "type": "command", "command": "[ -n \"$TMUX_PANE\" ] && tmux set -p -u -t \"$TMUX_PANE\" @claude_session >/dev/null 2>&1 || true" }] }]
 ```
+
+Keep any existing bare `tmux set … @claude_session` SessionStart hook alongside
+this rather than replacing it. It is redundant now, but it needs no python and no
+skill on disk, so it keeps `prefix f` working if either is missing.
+
+`-q` matters on `SessionStart`: that hook's stdout is injected into the session's
+context, and a registry line is not worth a paragraph of it.
 
 Both end in `|| true`. A registry that cannot be written is worth strictly less
 than a session that starts.
