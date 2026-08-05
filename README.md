@@ -7,6 +7,11 @@ declared tool list, with drift between the two machines reported by
 `~/.local/bin/devtools-sync-check`. [NIX.md](NIX.md) records why that is not
 nix-darwin, what a migration would look like, and what would change the answer.
 
+This file covers **installing** the dotfiles. For working on a machine where
+they are already installed -- which path is really which, what the symlink
+granularity implies, and how a change reaches the other machine --
+see [AGENTS.md](AGENTS.md).
+
 ## Prerequisites
 
 ### Tools
@@ -52,6 +57,12 @@ git clone https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm
 
 After installing, open tmux and press `prefix + I` to install plugins.
 
+Note where those plugins land: because the config lives under `~/.config/tmux`,
+tpm installs into `~/.config/tmux/plugins/`, which is inside the stow package
+and therefore inside this repo's worktree. It is gitignored, and it is the only
+installed state the repo carries. `git clean -xfd` deletes it; `prefix + I`
+puts it back.
+
 ## Installation
 
 ### Using GNU Stow (Recommended)
@@ -84,13 +95,22 @@ LazyVim-based configuration. On first launch, plugins will auto-install.
 ### tmux
 
 - Prefix: `C-q`
-- Plugins: tpm, tmux-sensible, tmux-yank, vim-tmux-navigator, rose-pine theme, easyjump
+- Plugins: tpm, tmux-sensible, tmux-yank, vim-tmux-navigator, catppuccin (mocha),
+  easyjump
 
-Key bindings:
+Key bindings, beyond the tmux defaults:
+- `prefix + Space` - layout picker (replaces the default `next-layout` cycling;
+  the menu lists tmux's own `M-1`..`M-7` bindings for the same layouts)
 - `prefix + h/l` - previous/next window
 - `prefix + H/L` - swap window left/right
+- `prefix + j` - pull a pane in from another window
+- `prefix + J` - send this pane to another window
+- `prefix + f` - fork this pane's Claude Code session (needs
+  `~/.local/bin/tmux-fork-claude`, which this repo does not ship)
 - `prefix + r` - reload config
 - `prefix + s` - easyjump
+
+`tmux.conf` is the reference; this list is a summary and drifts.
 
 ### starship
 
