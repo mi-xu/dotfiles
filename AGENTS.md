@@ -46,6 +46,13 @@ Three packages link a **directory**; two link a **single file**:
 | ripgrep  | `~/.config/ripgrep` → `<repo>/ripgrep/.config/ripgrep`           | directory   |
 | starship | `~/.config/starship.toml` → `<repo>/starship/.config/…`          | file        |
 | claude   | `~/.claude/statusline.sh` → `<repo>/claude/.claude/statusline.sh`| file        |
+| claude   | `~/.claude/skills/<name>` → `<repo>/claude/.claude/skills/<name>`| directory   |
+
+`claude` is the one mixed package: `statusline.sh` is a leaf link, and each
+skill under `~/.claude/skills/` is its own directory link. So editing a skill's
+`SKILL.md` or adding a file inside an existing skill propagates with no
+re-stow — but **adding a whole new skill needs `stow -t ~ claude`** on each
+machine, or it stays invisible on the other one.
 
 For the directory ones, `ls -l ~/.config/tmux/tmux.conf` reports **a regular
 file**. The symlink is one level up and the listing hides it entirely. That
@@ -77,8 +84,14 @@ have a copy there. The plugin set tmux actually loads is the one under
 
 ## What the repo does not ship
 
-Tracked: nvim, tmux, starship, ripgrep, the Claude Code status line script, the
-Brewfile, `.wezterm.lua`.
+Tracked: nvim, tmux, starship, ripgrep, the Claude Code status line script and
+user-scoped skills, the Brewfile, `.wezterm.lua`.
+
+Skills live at `claude/.claude/skills/` and are shared by both machines. They
+were hand-maintained per-machine until 2026-08-05 and had already drifted --
+`grill-me` existed in two different versions, `machines` only on the mini,
+`imagine` only on the Air. Treat a skill that exists on one machine only as a
+bug now, not a preference.
 
 Untracked, but depended on:
 

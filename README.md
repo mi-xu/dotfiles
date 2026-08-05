@@ -73,6 +73,11 @@ cd ~/dotfiles
 stow -t ~ nvim tmux starship ripgrep claude
 ```
 
+Re-run `stow -t ~ claude` after pulling a commit that adds a **new** skill under
+`claude/.claude/skills/` -- each skill is linked as its own directory, so an
+added one has no link until stow makes it. Edits inside an existing skill need
+nothing.
+
 `-t ~` matters when the repo is not a direct child of `$HOME` (the mini keeps it
 at `~/code/dotfiles`); stow otherwise targets the repo's parent directory.
 
