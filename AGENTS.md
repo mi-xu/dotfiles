@@ -94,20 +94,21 @@ Untracked, but depended on:
 "It is in the repo" and "it works on this machine" are independent facts. Check
 both.
 
-## `.wezterm.lua` is not a stow package
+## The terminal is not tracked here
 
-It is a tracked file at the repo *root*, outside every package directory, so
-`stow -t ~ nvim tmux starship ripgrep claude` never touches it. The two machines
-disagree about it and are not in sync:
+`.wezterm.lua` is **vestigial**. It is a tracked file at the repo *root*,
+outside every package directory, so `stow -t ~ …` never touches it; the mini
+hand-links it with an absolute path (the only absolute link in the setup) to a
+WezTerm that is no longer installed there. The terminal in use is Ghostty.
 
-- mini: `~/.wezterm.lua` → `/Users/nunu/code/dotfiles/.wezterm.lua`, hand-linked
-  with an absolute path (the only absolute link in the setup), 391 bytes.
-- Air: a plain regular file, not linked to anything, 429 bytes and different
-  content.
+Ghostty's config is not tracked. It exists only on the Air, at
+`~/.config/ghostty/`, unlinked and untracked — which is consistent with where
+the terminal actually runs: the Air has the screen, the mini is reached over
+ssh and has no GUI terminal at all. A `ghostty` stow package would be an
+Air-only package, the first one, and that asymmetry is why it has not been
+added rather than an oversight.
 
-So changes to the tracked `.wezterm.lua` reach the mini and never reach the Air.
-Nothing currently reconciles this; treat it as a known open edge rather than
-something to "fix" silently.
+Neither terminal is in the `Brewfile`.
 
 ## Propagating a change
 
@@ -136,17 +137,15 @@ branches.
 
 ## Working across the ssh boundary
 
-`ssh air '<command>'` runs non-interactively, and that shell's PATH is
+The mechanics of reaching the Air at all — `ssh air`, the clipboard, the
+screen, and the stripped non-interactive `PATH` — belong to the user-scoped
+`machines` skill (`~/.claude/skills/machines/SKILL.md`). Read that for the
+boundary; this file only covers what crosses it.
 
-```
-/Users/mike/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin
-```
-
-with **no `/opt/homebrew/bin`**. So `command -v stow`, `command -v rg` and the
-same for anything else brew-installed all return nothing, and the honest reading
-of that is "not installed on the Air" — which is false. stow 2.4.0 is on both
-machines.
-
-Use `ssh air 'zsh -lic "..."'` when the real environment matters, or test the
-path directly with `[ -x /opt/homebrew/bin/stow ]`. Both false negatives above
-were produced in this repo by trusting `command -v` over ssh.
+One consequence is worth restating because it lands directly on this repo:
+`ssh air 'command -v stow'` returns nothing, because the non-interactive PATH
+has no `/opt/homebrew/bin`. That reads as "the Air has no stow", and it is
+false — stow 2.4.0 is installed on both machines. Same for `rg` and every other
+brew tool the configs assume. Use `ssh air 'zsh -lc "..."'` when the real
+environment matters, or test the path directly with
+`[ -x /opt/homebrew/bin/stow ]`.
