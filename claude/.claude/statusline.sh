@@ -19,6 +19,11 @@
 # Only five_hour and seven_day are available here; the statusline payload
 # hard-codes those two. Opus/Sonnet-specific weekly buckets exist inside Claude
 # Code but are never forwarded to this script.
+#
+# Below the display line, this also samples `.rate_limits` into
+# ~/.claude/rate-limit-log.ndjson -- moros/apps/tokens' own data, building
+# toward a weekly-quota burndown chart it does not have yet. See that block's
+# own comment for the throttling.
 
 input=$(cat)
 
@@ -73,4 +78,36 @@ out=$(jq -r 2>/dev/null '
 ' <<<"$input")
 
 [ -n "$out" ] && printf "\033[2m%s\033[0m\n" "$out"
+
+# Rate-limit sampling. No more than once every ten minutes across every pane
+# on this machine -- a weekly burndown chart gets nothing from finer
+# resolution than that, and this hook sits on Claude Code's own render path,
+# so the common case (skip) has to stay a single stat() and nothing else.
+# `rate_limits` is account-wide, so one machine's log already covers the
+# whole subscription; mini and air both logging is redundant, not wrong.
+#
+# The ten-minute gate is a stamp file's mtime, checked with no lock: two
+# panes racing past a stale stamp in the same instant both write, which is
+# at most two near-identical rows a few ms apart, not corruption -- and a
+# line this short is a single atomic `>>` regardless, so concurrent writers
+# can never interleave one.
+RATE_LOG=~/.claude/rate-limit-log.ndjson
+RATE_STAMP=~/.claude/rate-limit-log.stamp
+RATE_THROTTLE_S=600
+
+now_s=$(date +%s)
+last_s=$(stat -f %m "$RATE_STAMP" 2>/dev/null || echo 0)
+if [ $((now_s - last_s)) -ge "$RATE_THROTTLE_S" ]; then
+  machine_label=$(~/.config/tmux/scripts/host-label.sh 2>/dev/null || echo unknown)
+  # `.rate_limits` is absent until a subscriber's first API response of the
+  # session -- `select` drops the line rather than logging a row of nulls.
+  line=$(jq -c --arg ts "$now_s" --arg machine "$machine_label" \
+    'select(.rate_limits != null) | {ts: ($ts | tonumber), machine: $machine, rate_limits}' \
+    <<<"$input" 2>/dev/null)
+  if [ -n "$line" ]; then
+    printf '%s\n' "$line" >> "$RATE_LOG"
+    touch "$RATE_STAMP" 2>/dev/null
+  fi
+fi
+
 exit 0
