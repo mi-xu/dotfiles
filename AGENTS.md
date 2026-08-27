@@ -37,7 +37,8 @@ git -C "$(readlink -f ~/.config/tmux)" rev-parse --show-toplevel
 
 ## The `ls -l` trap
 
-Three packages link a **directory**; two link a **single file**:
+Some packages link a whole **directory**; others fold individual links into
+existing state directories:
 
 | package  | link                                                            | granularity |
 | -------- | --------------------------------------------------------------- | ----------- |
@@ -45,14 +46,19 @@ Three packages link a **directory**; two link a **single file**:
 | tmux     | `~/.config/tmux` → `<repo>/tmux/.config/tmux`                    | directory   |
 | ripgrep  | `~/.config/ripgrep` → `<repo>/ripgrep/.config/ripgrep`           | directory   |
 | starship | `~/.config/starship.toml` → `<repo>/starship/.config/…`          | file        |
+| agents   | `~/.agents/skills/grill-me` → `<repo>/agents/…/grill-me`       | directory   |
 | claude   | `~/.claude/statusline.sh` → `<repo>/claude/.claude/statusline.sh`| file        |
 | claude   | `~/.claude/skills/<name>` → `<repo>/claude/.claude/skills/<name>`| directory   |
 
 `claude` is the one mixed package: `statusline.sh` is a leaf link, and each
-skill under `~/.claude/skills/` is its own directory link. So editing a skill's
-`SKILL.md` or adding a file inside an existing skill propagates with no
-re-stow — but **adding a whole new skill needs `stow -t ~ claude`** on each
-machine, or it stays invisible on the other one.
+skill under `~/.claude/skills/` is its own directory link. `grill-me` is not
+copied between harnesses: its real directory is under the neutral `agents`
+package, where Codex discovers user skills, and
+`claude/.claude/skills/grill-me` is a relative link back to it. Both harness
+paths therefore resolve to the same tracked `SKILL.md`. Editing it through
+either path propagates with no re-stow — but **adding a whole new shared skill
+needs entries in both packages and `stow -t ~ agents claude`** on each machine,
+or it stays invisible on that harness.
 
 For the directory ones, `ls -l ~/.config/tmux/tmux.conf` reports **a regular
 file**. The symlink is one level up and the listing hides it entirely. That
@@ -62,11 +68,11 @@ mistake this document exists to stop. Use `ls -ld` on the *directory*, or
 
 Granularity has a second consequence. A **new** file added to `nvim/`, `tmux/`
 or `ripgrep/` shows up on the machine immediately, because the whole directory
-is a single link. A new file added to `starship/` or `claude/` does **not** —
-those are leaf links, and it takes a re-stow (`stow -t ~ claude`) to create the
-new one. Stow folds rather than replaces, so `~/.claude` and `~/.config` stay
-real directories full of machine-local state, and stowing or unstowing leaves
-that state alone.
+is a single link. A new leaf added to `starship/`, `agents/` or `claude/` does
+**not** — it takes a re-stow of the corresponding package to create the new
+link. Stow folds rather than replaces, so `~/.agents`, `~/.claude` and
+`~/.config` stay real directories full of machine-local state, and stowing or
+unstowing leaves that state alone.
 
 ## Live state lives inside the worktree
 
@@ -84,14 +90,16 @@ have a copy there. The plugin set tmux actually loads is the one under
 
 ## What the repo does not ship
 
-Tracked: nvim, tmux, starship, ripgrep, the Claude Code status line script and
-user-scoped skills, the Brewfile, `.wezterm.lua`.
+Tracked: nvim, tmux, starship, ripgrep, the Claude Code status line script,
+user-scoped skills shared between Claude Code and Codex where compatible, the
+Brewfile, `.wezterm.lua`.
 
-Skills live at `claude/.claude/skills/` and are shared by both machines. They
-were hand-maintained per-machine until 2026-08-05 and had already drifted --
-`grill-me` existed in two different versions, `machines` only on the mini,
-`imagine` only on the Air. Treat a skill that exists on one machine only as a
-bug now, not a preference.
+Harness-neutral skill sources live at `agents/.agents/skills/`; Claude-only
+skills remain under `claude/.claude/skills/`. `grill-me` is exposed to Claude
+through a relative link, without a second copy. The skills were hand-maintained
+per-machine until 2026-08-05 and had already drifted -- `grill-me` existed in
+two different versions, `machines` only on the mini, `imagine` only on the Air.
+Treat a skill that exists on one machine only as a bug now, not a preference.
 
 Untracked, but depended on:
 
@@ -142,6 +150,7 @@ Then reload, because a pull rewrites the file but nothing re-reads it:
 | nvim               | restart nvim                                      |
 | ripgrep, starship  | restart the shell                                 |
 | Claude status line | next render, no action                            |
+| Claude/Codex skill | next agent session                                |
 
 Commits here are prose: an imperative subject, then a body saying why, what was
 considered instead, and what was deliberately left undone. `git log` is the

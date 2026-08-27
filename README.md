@@ -1,6 +1,7 @@
 # Dotfiles
 
-Portable configuration files for nvim, tmux, starship, ripgrep, and Claude Code.
+Portable configuration files for nvim, tmux, starship, ripgrep, Claude Code,
+and Codex.
 
 Configuration management here is GNU Stow plus a `Brewfile` -- symlinks and a
 declared tool list, with drift between the two machines reported by
@@ -70,13 +71,13 @@ puts it back.
 ```bash
 brew install stow
 cd ~/dotfiles
-stow -t ~ nvim tmux starship ripgrep claude
+stow -t ~ nvim tmux starship ripgrep agents claude
 ```
 
-Re-run `stow -t ~ claude` after pulling a commit that adds a **new** skill under
-`claude/.claude/skills/` -- each skill is linked as its own directory, so an
-added one has no link until stow makes it. Edits inside an existing skill need
-nothing.
+Re-run `stow -t ~ agents claude` after pulling a commit that adds a **new**
+shared skill -- each harness sees each skill through its own directory link, so
+an added one has no link until Stow makes it. Edits inside an existing skill
+need nothing.
 
 `-t ~` matters when the repo is not a direct child of `$HOME` (the mini keeps it
 at `~/code/dotfiles`); stow otherwise targets the repo's parent directory.
@@ -89,6 +90,8 @@ ln -s ~/dotfiles/tmux/.config/tmux ~/.config/tmux
 ln -s ~/dotfiles/starship/.config/starship.toml ~/.config/starship.toml
 ln -s ~/dotfiles/ripgrep/.config/ripgrep ~/.config/ripgrep
 ln -s ~/dotfiles/claude/.claude/statusline.sh ~/.claude/statusline.sh
+ln -s ~/dotfiles/agents/.agents/skills/grill-me ~/.agents/skills/grill-me
+ln -s ~/dotfiles/agents/.agents/skills/grill-me ~/.claude/skills/grill-me
 ```
 
 ## Configs
@@ -140,7 +143,17 @@ export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/rgrc"
 Already-running processes keep the environment they started with, so restart
 nvim (or the shell) after adding it.
 
-### claude
+### Agent skills
+
+`grill-me` is one skill used by both Claude Code and Codex. Its only real
+directory is `agents/.agents/skills/grill-me`, which Stow puts in the
+[user-skill location Codex scans](https://developers.openai.com/codex/build-skills).
+The Claude package contains a relative link to that directory, so Stow exposes
+the same skill at both `~/.agents/skills/grill-me` and
+`~/.claude/skills/grill-me`. There is no copied prompt or harness adapter to
+drift.
+
+### Claude
 
 The Claude Code status line, rendering `model · effort · context · 5h remaining
 and reset · 7d remaining and reset`:
