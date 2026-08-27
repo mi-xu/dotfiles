@@ -103,8 +103,9 @@ LazyVim-based configuration. On first launch, plugins will auto-install.
 ### tmux
 
 - Prefix: `C-q`
-- Plugins: tpm, tmux-sensible, tmux-yank, vim-tmux-navigator, catppuccin (mocha),
-  easyjump
+- Plugins: tpm, tmux-sensible, tmux-yank, vim-tmux-navigator, easyjump
+- Plain-text status theme using Catppuccin Mocha colors, with no Nerd Font or
+  powerline glyph dependency
 
 Key bindings, beyond the tmux defaults:
 - `prefix + Space` - layout picker (replaces the default `next-layout` cycling;
