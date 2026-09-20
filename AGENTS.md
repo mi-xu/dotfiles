@@ -170,10 +170,28 @@ file already treats a skill that exists on one: a bug, not a preference.
 git -C ~/code/dotfiles commit -am "..."   # mini;  ~/dotfiles on the Air
 git -C ~/code/dotfiles push
 # 3. pull it through — both of the others
-ssh air 'git -C ~/dotfiles pull --ff-only'
 ssh wsl 'git -C ~/code/dotfiles pull --ff-only'    # from the mini; wsl reaches
                                                    # the Air only via a mini hop
 ```
+
+**The Air cannot be pulled by an agent.** Its GitHub key
+(`~/.ssh/gh_ed25519`) is passphrase-protected with `UseKeychain yes`, so it
+unlocks only in a session that has both a Keychain and a running ssh-agent. A
+non-interactive `ssh air '…'` has neither, and the failure reads
+`Permission denied (publickey)` / `make sure you have the correct access
+rights`, which looks like a missing deploy key or a deleted repo and is
+neither. Worse, plain `ssh air 'git …'` resolves to Apple's `/usr/bin/git`,
+which refuses to run at all until the Xcode license is accepted — a different
+error for the same root cause, the stripped PATH.
+
+So step 3 for the Air is Mike's to run, in his own shell, on the Air:
+
+```bash
+git -C ~/dotfiles pull --ff-only
+```
+
+An agent should ask for that rather than report the change propagated. mini and
+wsl have passphrase-less keys and pull fine unattended.
 
 Then reload, because a pull rewrites the file but nothing re-reads it:
 
