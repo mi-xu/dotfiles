@@ -3,16 +3,25 @@
 # MagicDNS name whenever the tailnet is up.
 #
 # The local hostnames are useless for telling these boxes apart -- `hostname -s`
-# reports `nunus-house` on mini and `air-2` on air, while the tailnet names are
-# `mini` and `air`, which is what we actually address them by over ssh. Falls
-# back to the local short name when tailscale is stopped, logged out, or absent.
+# reports `nunus-house` on mini, `air-2` on air, and `strongboy` inside WSL,
+# while the tailnet names are `mini`, `air` and `wsl`, which is what we actually
+# address them by over ssh. `strongboy` is the worst of them: it is the name of
+# the Windows host, and the Windows side is a *separate* tailnet node, so the
+# fallback answer there is actively misleading. Falls back to the local short
+# name anyway when tailscale is stopped, logged out, or absent.
 #
 # tmux re-runs #() on every status refresh, and `tailscale status --json` is far
 # too heavy for that path, so the answer is cached for a minute.
 
 CACHE="${TMPDIR:-/tmp}/tmux-host-label.$(id -u)"
 TTL=60
+# The macOS app bundle does not exist on Linux, where the CLI is just on PATH.
+# Hardcoding the bundle made this script answer `strongboy` on WSL forever.
 TS="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+[ -x "$TS" ] || TS=$(command -v tailscale 2>/dev/null)
+
+# macOS has shipped /usr/bin/jq since Ventura; on Linux it may be elsewhere.
+JQ=$(command -v jq 2>/dev/null)
 
 label=""
 
@@ -25,20 +34,26 @@ label=""
 cached=0
 if [ -r "$CACHE" ]; then
   now=$(date +%s)
-  mtime=$(stat -f %m "$CACHE" 2>/dev/null || echo 0)
+  # `stat -f` is BSD "filesystem info" on GNU coreutils, which *succeeds* and
+  # prints a multi-line block. That fed garbage into $(()) below, and dash
+  # aborts the whole script on an arithmetic syntax error -- so on WSL this
+  # exited 2 and printed nothing whenever the cache was warm. Try GNU first,
+  # then BSD, then refuse anything that is not a plain integer.
+  mtime=$(stat -c %Y "$CACHE" 2>/dev/null || stat -f %m "$CACHE" 2>/dev/null) || mtime=0
+  case "$mtime" in ''|*[!0-9]*) mtime=0 ;; esac
   if [ "$((now - mtime))" -lt "$TTL" ]; then
     label=$(cat "$CACHE")
     [ -n "$label" ] && cached=1
   fi
 fi
 
-if [ -z "$label" ] && [ -x "$TS" ] && [ -x /usr/bin/jq ]; then
+if [ -z "$label" ] && [ -n "$TS" ] && [ -x "$TS" ] && [ -n "$JQ" ]; then
   # Only trust the tailnet name while the backend is actually Running -- DNSName
   # stays populated after `tailscale down`, which would otherwise report a name
   # we can no longer be reached at. DNSName is FQDN-with-trailing-dot
   # ("mini.taileaf610.ts.net."), so keep the first label.
   label=$("$TS" status --json 2>/dev/null |
-    /usr/bin/jq -r 'if .BackendState == "Running"
+    "$JQ" -r 'if .BackendState == "Running"
                     then ((.Self.DNSName // "") | split(".")[0])
                     else "" end' 2>/dev/null)
 fi

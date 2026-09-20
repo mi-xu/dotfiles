@@ -16,20 +16,26 @@ file, and the moment it is saved the repo has an uncommitted change.
 The corollary is that the edit is live on that machine *immediately*, and on the
 other machine *never* — until someone commits, pushes and pulls.
 
-## Two checkouts, two paths
+## Three checkouts, three paths
 
-|      | checkout          | user   |
-| ---- | ----------------- | ------ |
-| mini | `~/code/dotfiles` | `nunu` |
-| Air  | `~/dotfiles`      | `mike` |
+|      | checkout          | user   | shell  |
+| ---- | ----------------- | ------ | ------ |
+| mini | `~/code/dotfiles` | `nunu` | zsh    |
+| Air  | `~/dotfiles`      | `mike` | zsh    |
+| wsl  | `~/code/dotfiles` | `mxu`  | bash   |
 
 Same repo (`git@github.com:mi-xu/dotfiles.git`), different absolute paths. Never
 hardcode one. `git -C ~/code/dotfiles ...` fails on the Air, and the failure
 reads as "the Air isn't using this repo" — which is false, and has been
 concluded here before.
 
-Resolve it rather than guessing. This works from any linked path, on either
-machine, for both link granularities below:
+mini and wsl share the *string* `~/code/dotfiles` but not the home it expands
+in, so `/Users/nunu/code/dotfiles` and `/home/mxu/code/dotfiles` are two
+different checkouts. A path that looks familiar is not evidence you are on the
+machine you think you are; `whoami` is.
+
+Resolve it rather than guessing. This works from any linked path, on any of the
+three, for both link granularities below:
 
 ```bash
 git -C "$(readlink -f ~/.config/tmux)" rev-parse --show-toplevel
@@ -104,13 +110,15 @@ Treat a skill that exists on one machine only as a bug now, not a preference.
 Untracked, but depended on:
 
 - `~/.local/bin/tmux-fork-claude` — called by `tmux.conf` at `prefix f`. Present
-  on both machines; if it goes missing the binding fails quietly.
+  on mini and Air, **absent on wsl**; if it goes missing the binding fails
+  quietly.
 - `~/.local/bin/devtools-sync-check` — the drift reporter README points at.
-  Present on both machines.
+  Present on mini and Air, **absent on wsl**.
 - `~/.claude/settings.json` — deliberately divergent per machine; README says
   why. It is also what points Claude Code at the tracked `statusline.sh`.
 - `~/.zshrc` — deliberately per-machine. It exports `RIPGREP_CONFIG_PATH`,
-  without which the ripgrep symlink does nothing at all.
+  without which the ripgrep symlink does nothing at all. wsl runs bash and has
+  no `~/.zshrc`; the same export lives in its `~/.bashrc`.
 
 "It is in the repo" and "it works on this machine" are independent facts. Check
 both.
@@ -131,6 +139,29 @@ added rather than an oversight.
 
 Neither terminal is in the `Brewfile`.
 
+## wsl is only partly stowed
+
+Added 2026-09-19. `nvim`, `tmux`, `ripgrep`, `starship` and `claude` are linked
+there exactly as on the macOS pair, so the status line, the skills and the
+editor config are live and tracked. What is *not* true there yet:
+
+- **`agents` is not stowed.** `~/.agents/skills/grill-me` is a real directory
+  holding a byte-identical **copy**, not a link into the worktree. Editing
+  grill-me through that path on wsl silently edits nothing git can see. Fix with
+  `rm -rf ~/.agents/skills/grill-me && stow -t ~ agents` from the checkout.
+- **`~/.local/bin/tmux-fork-claude` and `~/.local/bin/devtools-sync-check` are
+  absent**, so `prefix f` fails quietly there and the drift reporter does not
+  run.
+- **No `~/.zshrc`, because the shell is bash.** `RIPGREP_CONFIG_PATH` is
+  exported from `~/.bashrc` instead; the same variable, a different file to
+  edit.
+- Nothing under `/etc` on wsl is tracked here, and it depends on some:
+  `/etc/wsl.conf` and `/usr/local/bin/wsl-boot.sh` are what start `tailscaled`
+  and `sshd` at WSL boot. They are machine-local and unbacked-up.
+
+Treat a package that exists on two machines and not the third the same way this
+file already treats a skill that exists on one: a bug, not a preference.
+
 ## Propagating a change
 
 ```bash
@@ -138,8 +169,10 @@ Neither terminal is in the `Brewfile`.
 # 2. commit from whichever path this machine uses
 git -C ~/code/dotfiles commit -am "..."   # mini;  ~/dotfiles on the Air
 git -C ~/code/dotfiles push
-# 3. pull it through
+# 3. pull it through — both of the others
 ssh air 'git -C ~/dotfiles pull --ff-only'
+ssh wsl 'git -C ~/code/dotfiles pull --ff-only'    # from the mini; wsl reaches
+                                                   # the Air only via a mini hop
 ```
 
 Then reload, because a pull rewrites the file but nothing re-reads it:

@@ -4,8 +4,9 @@
 pane that owns it. **tmux is the registry**: the stamp dies with the pane, so
 there is no stale state to reap and nothing to garbage-collect.
 
-Requires tmux ≥ 3.0 and `jq` (both machines: tmux 3.7b, `/usr/bin/jq` — system
-jq, so it survives the stripped PATH a non-interactive hook runs under).
+Requires tmux ≥ 3.0 and `jq` (mini and Air: tmux 3.7b; wsl: tmux 3.7c at
+`~/.local/bin/tmux`. All three have `/usr/bin/jq` — system jq, so it survives the
+stripped PATH a non-interactive hook runs under).
 
 ## Why it can be exact
 
