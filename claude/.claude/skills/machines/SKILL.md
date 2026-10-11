@@ -54,6 +54,13 @@ Who can reach whom — **not** a full mesh:
 
 The mini is the hub. Anything between the Air and wsl goes through it.
 
+**What Moros relies on about these machines binds elsewhere.** This skill orients;
+it binds nothing. Which machine Moros's lifecycle tooling recognises, which
+release units each runs, what starts at login and how the Air watches the mini
+are the Contract of the spec module `spec:platform.machines`, in the moros repo
+at `platform/MACHINES.md` (`~/code/moros` on the mini). When a fact here and
+that Contract disagree, the Contract is what Moros keeps true; fix this file.
+
 ## `strongboy` is two tailnet nodes, not one
 
 One physical Windows machine, two independent Tailscale daemons:
