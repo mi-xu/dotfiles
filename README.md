@@ -74,6 +74,12 @@ cd ~/dotfiles
 stow -t ~ nvim tmux starship ripgrep agents claude
 ```
 
+**Optional, macOS-with-a-GUI only:** `aerospace` (tiling window manager config).
+Do not include it in the line above on a headless or Linux machine; on a
+qualifying one run `stow -t ~ --no-folding aerospace` (the flag keeps
+machine-local `.bak` files out of the repo) and `brew install --cask
+nikitabobko/tap/aerospace`. Currently the Air only. See AGENTS.md.
+
 Re-run `stow -t ~ agents claude` after pulling a commit that adds a **new**
 shared skill -- each harness sees each skill through its own directory link, so
 an added one has no link until Stow makes it. Edits inside an existing skill
@@ -143,6 +149,12 @@ export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/rgrc"
 
 Already-running processes keep the environment they started with, so restart
 nvim (or the shell) after adding it.
+
+### aerospace
+
+Tiling window manager config (`~/.config/aerospace/aerospace.toml`). Applies
+only to a macOS machine with a GUI -- not the headless mini, not wsl. Install
+conditions and the stow command are under Installation and in AGENTS.md.
 
 ### Agent skills
 

@@ -55,6 +55,7 @@ existing state directories:
 | agents   | `~/.agents/skills/grill-me` → `<repo>/agents/…/grill-me`       | directory   |
 | claude   | `~/.claude/statusline.sh` → `<repo>/claude/.claude/statusline.sh`| file        |
 | claude   | `~/.claude/skills/<name>` → `<repo>/claude/.claude/skills/<name>`| directory   |
+| aerospace| `~/.config/aerospace/aerospace.toml` → `<repo>/aerospace/.config/…` | file     |
 
 `claude` is the one mixed package: `statusline.sh` is a leaf link, and each
 skill under `~/.claude/skills/` is its own directory link. `grill-me` is not
@@ -96,7 +97,8 @@ have a copy there. The plugin set tmux actually loads is the one under
 
 ## What the repo does not ship
 
-Tracked: nvim, tmux, starship, ripgrep, the Claude Code status line script,
+Tracked: nvim, tmux, starship, ripgrep, aerospace (macOS GUI machines only,
+see "Optional packages"), the Claude Code status line script,
 user-scoped skills shared between Claude Code and Codex where compatible, the
 Brewfile, `.wezterm.lua`.
 
@@ -122,6 +124,33 @@ Untracked, but depended on:
 
 "It is in the repo" and "it works on this machine" are independent facts. Check
 both.
+
+## Optional packages: only stow where the condition holds
+
+Most packages are for every machine. **`aerospace` is not.** It configures
+AeroSpace, a tiling window manager for the macOS GUI, so it applies only to a
+machine that is (a) macOS and (b) has a screen with windows to tile. Today
+that is the **Air only**. The mini is macOS but headless-by-use (reached over
+ssh, no GUI session anyone looks at), and wsl is Linux; stowing it there drops
+a dead `~/.config/aerospace/` and, on wsl, a config for a program that cannot
+exist.
+
+Rules for an agent:
+
+- **Never add `aerospace` to a blanket `stow -t ~ <all packages>`** and do not
+  stow it "for parity". A package present on two machines and not the third is
+  a bug for core packages (see below); for this one the absence is correct.
+  The same reasoning would apply to a future `ghostty` package.
+- Test the condition before touching it: `[ "$(uname)" = Darwin ]` **and** a GUI
+  session you can reason about (`/Applications/AeroSpace.app` exists). If
+  either fails, leave it alone.
+- Install on a qualifying machine with `--no-folding`, because
+  `~/.config/aerospace/` also holds machine-local `*.bak` files that must not
+  end up inside the repo:
+  `stow -t ~ --no-folding aerospace`. That links only `aerospace.toml`.
+- The config hardcodes `/opt/homebrew/bin/aerospace` (Apple silicon), which is
+  one more reason it is not portable.
+- Reload with `aerospace reload-config`; a pull alone does not apply it.
 
 ## The terminal is not tracked here
 
@@ -159,8 +188,9 @@ editor config are live and tracked. What is *not* true there yet:
   `/etc/wsl.conf` and `/usr/local/bin/wsl-boot.sh` are what start `tailscaled`
   and `sshd` at WSL boot. They are machine-local and unbacked-up.
 
-Treat a package that exists on two machines and not the third the same way this
-file already treats a skill that exists on one: a bug, not a preference.
+Treat a *core* package that exists on two machines and not the third the same
+way this file already treats a skill that exists on one: a bug, not a
+preference. Optional packages (aerospace) are exempt; see above.
 
 ## Propagating a change
 
